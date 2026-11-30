@@ -4,6 +4,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -75,6 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(Boolean(auth));
   const [, setAccountVersion] = useState(0);
+  const authActionPending = useRef(false);
 
   useEffect(() => {
     if (!auth) {
@@ -84,7 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return onAuthStateChanged(
       auth,
       (nextUser) => {
-        setUser(nextUser);
+        if (!authActionPending.current) setUser(nextUser);
         setLoading(false);
       },
       (error) => {
@@ -99,10 +101,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loading,
     enabled: firebaseEnabled,
     async login(email, password) {
+      const currentAuth = requireAuth();
+      authActionPending.current = true;
       try {
-        await signInWithEmailAndPassword(requireAuth(), email, password);
+        await signInWithEmailAndPassword(currentAuth, email, password);
+        setUser(currentAuth.currentUser);
       } catch (error) {
         throw authError(error);
+      } finally {
+        authActionPending.current = false;
       }
     },
     async register(name, email, password) {
@@ -112,47 +119,53 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const trimmedName = name.trim();
       if (!trimmedName) throw new Error("Informe seu nome para criar a conta.");
 
-      let credential: UserCredential;
+      authActionPending.current = true;
       try {
-        credential = await createUserWithEmailAndPassword(currentAuth, email, password);
-      } catch (error) {
-        throw authError(error);
-      }
-
-      try {
-        await updateProfile(credential.user, {
-          displayName: trimmedName,
-          photoURL: DEFAULT_PROFILE_PHOTO,
-        });
-        await setDoc(doc(db, "users", credential.user.uid), {
-          name: trimmedName,
-          email: credential.user.email ?? email,
-          bio: "",
-          photoURL: DEFAULT_PROFILE_PHOTO,
-          stylePreferences: "",
-          colorPalette: "",
-          createdAt: Date.now(),
-        });
-      } catch (error) {
+        let credential: UserCredential;
         try {
-          await deleteUser(credential.user);
-        } catch (cleanupError) {
-          console.error("Não foi possível remover a conta após falha no cadastro.", cleanupError);
+          credential = await createUserWithEmailAndPassword(currentAuth, email, password);
+        } catch (error) {
+          throw authError(error);
+        }
+
+        try {
+          await updateProfile(credential.user, {
+            displayName: trimmedName,
+            photoURL: DEFAULT_PROFILE_PHOTO,
+          });
+          await setDoc(doc(db, "users", credential.user.uid), {
+            name: trimmedName,
+            email: credential.user.email ?? email,
+            bio: "",
+            photoURL: DEFAULT_PROFILE_PHOTO,
+            stylePreferences: "",
+            colorPalette: "",
+            createdAt: Date.now(),
+          });
+        } catch (error) {
+          try {
+            await deleteUser(credential.user);
+          } catch (cleanupError) {
+            setUser(credential.user);
+            console.error("Não foi possível remover a conta após falha no cadastro.", cleanupError);
+            throw new Error(
+              "Não foi possível salvar seu perfil. A conta de autenticação foi criada; tente entrar novamente.",
+            );
+          }
+          console.error("Não foi possível criar o perfil no Firestore.", error);
+          const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
+            ? error.code
+            : "";
           throw new Error(
-            "Não foi possível salvar seu perfil. A conta de autenticação foi criada; tente entrar novamente.",
+            code === "permission-denied"
+              ? "O Firestore recusou criar seu perfil. Publique as regras de firestore.rules no Firebase e tente novamente."
+              : "Não foi possível concluir seu cadastro. Confira a conexão e tente novamente.",
           );
         }
-        console.error("Não foi possível criar o perfil no Firestore.", error);
-        const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
-          ? error.code
-          : "";
-        throw new Error(
-          code === "permission-denied"
-            ? "O Firestore recusou criar seu perfil. Publique as regras de firestore.rules no Firebase e tente novamente."
-            : "Não foi possível concluir seu cadastro. Confira a conexão e tente novamente.",
-        );
+        setUser(credential.user);
+      } finally {
+        authActionPending.current = false;
       }
-      setUser(credential.user);
     },
     async logout() {
       await signOut(requireAuth());

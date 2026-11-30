@@ -7,10 +7,10 @@ import {
   deleteDoc,
   doc,
   getDocs,
+  increment,
   onSnapshot,
   orderBy,
   query,
-  runTransaction,
   setDoc,
   updateDoc,
   where,
@@ -18,6 +18,7 @@ import {
   type Unsubscribe,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { normalizeWardrobeColor, normalizeWardrobeSeason } from "./types";
 import type { CommunityComment, CommunityPost, Outfit, UserProfile, WardrobeItem } from "./types";
 
 const maxImageDataUrlLength = 150 * 1024;
@@ -109,7 +110,15 @@ export async function optimizeImageAsDataUrl(
 export function watchItems(uid: string, onItems: (items: WardrobeItem[]) => void, onError: (error: Error) => void): Unsubscribe {
   const ref = collection(database(), "users", uid, "clothes");
   return onSnapshot(query(ref, orderBy("createdAt", "desc")), (snapshot) => {
-    onItems(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }) as WardrobeItem));
+    onItems(snapshot.docs.map((entry) => {
+      const data = entry.data();
+      return {
+        ...data,
+        id: entry.id,
+        color: normalizeWardrobeColor(typeof data.color === "string" ? data.color : ""),
+        season: normalizeWardrobeSeason(data.season),
+      } as WardrobeItem;
+    }));
   }, onError);
 }
 
@@ -154,7 +163,18 @@ export function watchProfile(uid: string, onProfile: (profile: Partial<UserProfi
 
 export function watchFeed(onPosts: (posts: CommunityPost[]) => void, onError: (error: Error) => void): Unsubscribe {
   return onSnapshot(query(collection(database(), "community_posts"), orderBy("createdAt", "desc")), (snapshot) => {
-    onPosts(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }) as CommunityPost));
+    onPosts(snapshot.docs.map((entry) => {
+      const data = entry.data();
+      return {
+        ...data,
+        id: entry.id,
+        imageUrl: typeof data.imageUrl === "string" ? data.imageUrl : undefined,
+        items: Array.isArray(data.items) ? data.items : [],
+        caption: typeof data.caption === "string" ? data.caption : "",
+        likes: Array.isArray(data.likes) ? data.likes : [],
+        commentsCount: typeof data.commentsCount === "number" ? data.commentsCount : 0,
+      } as CommunityPost;
+    }));
   }, onError);
 }
 
@@ -218,7 +238,7 @@ export async function removeOutfit(uid: string, outfitId: string) {
 export async function savePost(post: Omit<CommunityPost, "id">) {
   const postSize = new TextEncoder().encode(JSON.stringify(post)).byteLength;
   if (postSize > maxCommunityPostBytes) {
-    throw new Error("Este look tem muitas fotos para uma publicação. Compartilhe um look com menos peças.");
+    throw new Error("A publicação ficou grande demais. Selecione menos peças ou imagens menores.");
   }
   await addDoc(collection(database(), "community_posts"), post);
 }
@@ -230,15 +250,14 @@ export async function toggleLike(postId: string, uid: string, liked: boolean) {
 }
 
 export async function addComment(postId: string, uid: string, author: string, avatar: string, text: string) {
-  const postRef = doc(database(), "community_posts", postId);
+  const db = database();
+  const postRef = doc(db, "community_posts", postId);
   const commentRef = doc(collection(postRef, "comments"));
-  await runTransaction(database(), async (transaction) => {
-    const post = await transaction.get(postRef);
-    if (!post.exists()) throw new Error("Esta publicação não está mais disponível.");
-    transaction.set(commentRef, { uid, author, avatar, text, createdAt: Date.now() });
-    transaction.update(postRef, {
-      commentsCount: (post.data().commentsCount ?? 0) + 1,
-      lastCommentId: commentRef.id,
-    });
+  const batch = writeBatch(db);
+  batch.set(commentRef, { uid, author, avatar, text, createdAt: Date.now() });
+  batch.update(postRef, {
+    commentsCount: increment(1),
+    lastCommentId: commentRef.id,
   });
+  await batch.commit();
 }
