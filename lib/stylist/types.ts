@@ -79,9 +79,14 @@ function normalizeColorKey(color: string) {
   return color.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[_-]/g, " ").replace(/\s+/g, " ");
 }
 
-export function normalizeWardrobeColor(color: string) {
+export function isWardrobeHexColor(color: string) {
+  return /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color.trim());
+}
+
+export function normalizeWardrobeColor(color: string): string {
   const trimmedColor = color.trim();
-  return legacyWardrobeColorAliases[normalizeColorKey(trimmedColor)] ?? trimmedColor;
+  return legacyWardrobeColorAliases[normalizeColorKey(trimmedColor)]
+    ?? (isWardrobeHexColor(trimmedColor) ? "Cor personalizada" : trimmedColor);
 }
 
 export function normalizeWardrobeSeason(season: unknown): WardrobeSeason {
@@ -90,9 +95,13 @@ export function normalizeWardrobeSeason(season: unknown): WardrobeSeason {
 
 export type WardrobeItem = {
   id: string;
+  sourcePostId?: string;
+  sourceItemId?: string;
   name: string;
   category: string;
   color: string;
+  colorHex?: string;
+  favorite?: boolean;
   style: string;
   season: WardrobeSeason;
   imageUrl: string;
@@ -101,9 +110,11 @@ export type WardrobeItem = {
 
 export type Outfit = {
   id: string;
+  sourcePostId?: string;
   name: string;
   occasion: string;
   itemIds: string[];
+  pieces?: OutfitPiece[];
   favorite: boolean;
   createdAt: number;
 };
@@ -118,7 +129,26 @@ export type UserProfile = {
   colorPalette: string;
 };
 
-export type OutfitPiece = Pick<WardrobeItem, "id" | "name" | "category" | "color" | "style" | "imageUrl">;
+export type OutfitPiece = Pick<WardrobeItem, "id" | "name" | "category" | "color" | "colorHex" | "style" | "imageUrl"> & {
+  season?: WardrobeSeason;
+  sourcePostId?: string;
+  sourceItemId?: string;
+};
+
+export function toOutfitPiece(item: WardrobeItem): OutfitPiece {
+  return {
+    id: item.id,
+    name: item.name,
+    category: item.category,
+    color: item.color,
+    ...(item.colorHex ? { colorHex: item.colorHex } : {}),
+    style: item.style,
+    season: item.season,
+    imageUrl: item.imageUrl,
+    ...(item.sourcePostId ? { sourcePostId: item.sourcePostId } : {}),
+    ...(item.sourceItemId ? { sourceItemId: item.sourceItemId } : {}),
+  };
+}
 
 export type CommunityComment = {
   id: string;
@@ -141,5 +171,15 @@ export type CommunityPost = {
   caption: string;
   likes: string[];
   commentsCount: number;
+  reportsCount?: number;
+  hiddenByModeration?: boolean;
+  moderationStatus?: "under_review";
+  lastReportedAt?: unknown;
   createdAt: number;
 };
+
+export type CommunityPostReportReason =
+  | "Conteúdo impróprio"
+  | "Spam"
+  | "Imagem sem autorização"
+  | "Outro";

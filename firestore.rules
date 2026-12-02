@@ -9,6 +9,13 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
+    function nextReportsCount(postData) {
+      let currentCount = postData.get('reportsCount', 0);
+      return currentCount is int ? currentCount + 1
+        : currentCount is float ? currentCount + 1
+        : 1;
+    }
+
     match /users/{uid} {
       allow read, create, update, delete: if owns(uid);
 
@@ -24,6 +31,32 @@ service cloud.firestore {
         && request.resource.data.items is list
         && request.resource.data.likes == [];
       allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+
+      function validReportUpdate() {
+        let reportPath = /databases/$(database)/documents/post_reports/$(postId + '_' + request.auth.uid);
+        let reportData = getAfter(reportPath).data;
+        let nextCount = nextReportsCount(resource.data);
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        return resource.data.ownerId != request.auth.uid
+          && changed.hasOnly(['reportsCount', 'lastReportedAt', 'hiddenByModeration', 'moderationStatus'])
+          && changed.hasAll(['reportsCount', 'lastReportedAt'])
+          && request.resource.data.reportsCount == nextCount
+          && request.resource.data.lastReportedAt == request.time
+          && !exists(reportPath)
+          && existsAfter(reportPath)
+          && reportData.postId == postId
+          && reportData.postAuthorUid == resource.data.ownerId
+          && reportData.reportedBy == request.auth.uid
+          && reportData.createdAt == request.time
+          && (
+            nextCount >= 3
+              ? request.resource.data.hiddenByModeration == true
+                && request.resource.data.moderationStatus == 'under_review'
+              : request.resource.data.get('hiddenByModeration', false) == resource.data.get('hiddenByModeration', false)
+                && request.resource.data.get('moderationStatus', '') == resource.data.get('moderationStatus', '')
+          );
+      }
+
       allow update: if signedIn() && (
         (
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes']) &&
@@ -46,7 +79,16 @@ service cloud.firestore {
           request.resource.data.lastCommentId is string &&
           !exists(/databases/$(database)/documents/community_posts/$(postId)/comments/$(request.resource.data.lastCommentId)) &&
           existsAfter(/databases/$(database)/documents/community_posts/$(postId)/comments/$(request.resource.data.lastCommentId))
-        )
+        ) ||
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentsCount', 'lastCommentId']) &&
+          resource.data.commentsCount > 0 &&
+          request.resource.data.commentsCount == resource.data.commentsCount - 1 &&
+          request.resource.data.lastCommentId is string &&
+          exists(/databases/$(database)/documents/community_posts/$(postId)/comments/$(request.resource.data.lastCommentId)) &&
+          !existsAfter(/databases/$(database)/documents/community_posts/$(postId)/comments/$(request.resource.data.lastCommentId))
+        ) ||
+        validReportUpdate()
       );
 
       match /comments/{commentId} {
@@ -56,8 +98,64 @@ service cloud.firestore {
           && request.resource.data.text is string
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 240;
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if signedIn() && (
+          resource.data.uid == request.auth.uid ||
+          get(/databases/$(database)/documents/community_posts/$(postId)).data.ownerId == request.auth.uid
+        );
       }
+    }
+
+    match /{path=**}/comments/{commentId} {
+      allow read: if signedIn();
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    match /post_reports/{reportId} {
+      function validReportCreation() {
+        let postPath = /databases/$(database)/documents/community_posts/$(request.resource.data.postId);
+        let postData = get(postPath).data;
+        let postAfterData = getAfter(postPath).data;
+        let nextCount = nextReportsCount(postData);
+        return request.resource.data.keys().hasOnly([
+            'postId',
+            'postAuthorUid',
+            'reportedBy',
+            'reason',
+            'details',
+            'createdAt'
+          ])
+          && request.resource.data.keys().hasAll(['postId', 'postAuthorUid', 'reportedBy', 'reason', 'createdAt'])
+          && request.resource.data.postId is string
+          && reportId == request.resource.data.postId + '_' + request.auth.uid
+          && request.resource.data.reportedBy == request.auth.uid
+          && request.resource.data.postAuthorUid == postData.ownerId
+          && postData.ownerId != request.auth.uid
+          && exists(postPath)
+          && !exists(/databases/$(database)/documents/post_reports/$(reportId))
+          && request.resource.data.reason in [
+            'Conteúdo impróprio',
+            'Spam',
+            'Imagem sem autorização',
+            'Outro'
+          ]
+          && (!request.resource.data.keys().hasAny(['details'])
+            || request.resource.data.details is string && request.resource.data.details.size() <= 500)
+          && request.resource.data.createdAt == request.time
+          && postAfterData.reportsCount == nextCount
+          && postAfterData.lastReportedAt == request.time
+          && (
+            nextCount >= 3
+              ? postAfterData.hiddenByModeration == true
+                && postAfterData.moderationStatus == 'under_review'
+              : postAfterData.get('hiddenByModeration', false) == postData.get('hiddenByModeration', false)
+                && postAfterData.get('moderationStatus', '') == postData.get('moderationStatus', '')
+          );
+      }
+
+      allow create: if signedIn() && validReportCreation();
+      allow read, delete: if signedIn() && resource.data.reportedBy == request.auth.uid;
+      allow update: if false;
     }
   }
 }

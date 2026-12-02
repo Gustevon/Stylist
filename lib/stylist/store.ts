@@ -6,27 +6,62 @@ import {
   deleteField,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   increment,
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   setDoc,
+  collectionGroup,
+  serverTimestamp,
   updateDoc,
   where,
   writeBatch,
   type Unsubscribe,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { normalizeWardrobeColor, normalizeWardrobeSeason } from "./types";
-import type { CommunityComment, CommunityPost, Outfit, UserProfile, WardrobeItem } from "./types";
+import { isWardrobeHexColor, normalizeWardrobeColor, normalizeWardrobeSeason, toOutfitPiece } from "./types";
+import type { CommunityComment, CommunityPost, Outfit, OutfitPiece, UserProfile, WardrobeItem } from "./types";
 
 const maxImageDataUrlLength = 150 * 1024;
 const maxCommunityPostBytes = 850 * 1024;
+const maxCommentDeletesPerBatch = 10;
+export const AUTO_HIDE_REPORTS_THRESHOLD = 3;
 
 function database() {
   if (!db) throw new Error("O Firebase não está configurado neste ambiente.");
   return db;
+}
+
+function normalizePostItems(value: unknown): OutfitPiece[] {
+  if (!Array.isArray(value)) return [];
+  const items = new Map<string, OutfitPiece>();
+  value.forEach((entry: unknown) => {
+    if (typeof entry !== "object" || entry === null) return;
+    const data = entry as Record<string, unknown>;
+    if (typeof data.id !== "string" || !data.id) return;
+    const rawColor = typeof data.color === "string" ? data.color : "";
+    const color = normalizeWardrobeColor(rawColor);
+    items.set(data.id, {
+      id: data.id,
+      name: typeof data.name === "string" ? data.name : "Peça",
+      category: typeof data.category === "string" ? data.category : "",
+      color,
+      ...(typeof data.colorHex === "string"
+        ? { colorHex: data.colorHex }
+        : color === "Cor personalizada" && isWardrobeHexColor(rawColor)
+          ? { colorHex: rawColor }
+          : {}),
+      style: typeof data.style === "string" ? data.style : "",
+      ...(typeof data.season === "string" ? { season: normalizeWardrobeSeason(data.season) } : {}),
+      imageUrl: typeof data.imageUrl === "string" ? data.imageUrl : "",
+      ...(typeof data.sourcePostId === "string" ? { sourcePostId: data.sourcePostId } : {}),
+      ...(typeof data.sourceItemId === "string" ? { sourceItemId: data.sourceItemId } : {}),
+    });
+  });
+  return Array.from(items.values());
 }
 
 function blobToDataUrl(blob: Blob) {
@@ -112,10 +147,17 @@ export function watchItems(uid: string, onItems: (items: WardrobeItem[]) => void
   return onSnapshot(query(ref, orderBy("createdAt", "desc")), (snapshot) => {
     onItems(snapshot.docs.map((entry) => {
       const data = entry.data();
+      const rawColor = typeof data.color === "string" ? data.color : "";
+      const normalizedColor = normalizeWardrobeColor(rawColor);
       return {
         ...data,
         id: entry.id,
-        color: normalizeWardrobeColor(typeof data.color === "string" ? data.color : ""),
+        color: normalizedColor,
+        ...(typeof data.colorHex === "string"
+          ? { colorHex: data.colorHex }
+          : normalizedColor === "Cor personalizada" && isWardrobeHexColor(rawColor)
+            ? { colorHex: rawColor }
+            : {}),
         season: normalizeWardrobeSeason(data.season),
       } as WardrobeItem;
     }));
@@ -125,7 +167,15 @@ export function watchItems(uid: string, onItems: (items: WardrobeItem[]) => void
 export function watchOutfits(uid: string, onOutfits: (outfits: Outfit[]) => void, onError: (error: Error) => void): Unsubscribe {
   const ref = collection(database(), "users", uid, "outfits");
   return onSnapshot(query(ref, orderBy("createdAt", "desc")), (snapshot) => {
-    onOutfits(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }) as Outfit));
+    onOutfits(snapshot.docs.map((entry) => {
+      const data = entry.data();
+      return {
+        ...data,
+        id: entry.id,
+        itemIds: Array.isArray(data.itemIds) ? data.itemIds.filter((id): id is string => typeof id === "string") : [],
+        ...(Array.isArray(data.pieces) ? { pieces: normalizePostItems(data.pieces) } : {}),
+      } as Outfit;
+    }));
   }, onError);
 }
 
@@ -163,18 +213,50 @@ export function watchProfile(uid: string, onProfile: (profile: Partial<UserProfi
 
 export function watchFeed(onPosts: (posts: CommunityPost[]) => void, onError: (error: Error) => void): Unsubscribe {
   return onSnapshot(query(collection(database(), "community_posts"), orderBy("createdAt", "desc")), (snapshot) => {
-    onPosts(snapshot.docs.map((entry) => {
+    const uniquePosts = new Map<string, CommunityPost>();
+    const seenContent = new Set<string>();
+    snapshot.docs.forEach((entry) => {
       const data = entry.data();
-      return {
+      const caption = typeof data.caption === "string" ? data.caption.trim() : "";
+      const author = typeof data.author === "string" ? data.author.trim() : "";
+      if (data.demo === true || data.isDemo === true || /^demo(?:nstração)?$/i.test(caption) || /^demo$/i.test(author)) return;
+      const reportsCount = typeof data.reportsCount === "number" ? data.reportsCount : 0;
+      if (data.hiddenByModeration === true || reportsCount >= AUTO_HIDE_REPORTS_THRESHOLD) return;
+      if (uniquePosts.has(entry.id)) return;
+      const post = {
         ...data,
         id: entry.id,
+        reportsCount,
         imageUrl: typeof data.imageUrl === "string" ? data.imageUrl : undefined,
-        items: Array.isArray(data.items) ? data.items : [],
+        items: normalizePostItems(data.items),
         caption: typeof data.caption === "string" ? data.caption : "",
         likes: Array.isArray(data.likes) ? data.likes : [],
         commentsCount: typeof data.commentsCount === "number" ? data.commentsCount : 0,
       } as CommunityPost;
-    }));
+      const contentKey = JSON.stringify([
+        post.ownerId,
+        post.caption.trim().toLocaleLowerCase("pt-BR"),
+        post.occasion,
+        post.imageUrl ?? "",
+        post.items.map((item) => [item?.name ?? "", item?.category ?? "", item?.color ?? ""]),
+      ]);
+      if (seenContent.has(contentKey)) return;
+      seenContent.add(contentKey);
+      uniquePosts.set(entry.id, post);
+    });
+    onPosts(Array.from(uniquePosts.values()));
+  }, onError);
+}
+
+export function watchMyPostReports(uid: string, onPostIds: (postIds: string[]) => void, onError: (error: Error) => void): Unsubscribe {
+  const reports = collection(database(), "post_reports");
+  return onSnapshot(query(reports, where("reportedBy", "==", uid)), (snapshot) => {
+    const postIds = new Set<string>();
+    snapshot.docs.forEach((entry) => {
+      const postId = entry.data().postId;
+      if (typeof postId === "string") postIds.add(postId);
+    });
+    onPostIds(Array.from(postIds));
   }, onError);
 }
 
@@ -221,7 +303,7 @@ export async function removeItem(uid: string, item: WardrobeItem) {
   const batch = writeBatch(database());
   batch.delete(doc(database(), "users", uid, "clothes", item.id));
   referencingOutfits.docs.forEach((outfit) => {
-    batch.update(outfit.ref, { itemIds: arrayRemove(item.id) });
+    batch.update(outfit.ref, { pieces: arrayUnion(toOutfitPiece(item)) });
   });
   await batch.commit();
 }
@@ -241,6 +323,151 @@ export async function savePost(post: Omit<CommunityPost, "id">) {
     throw new Error("A publicação ficou grande demais. Selecione menos peças ou imagens menores.");
   }
   await addDoc(collection(database(), "community_posts"), post);
+}
+
+export async function removeCommunityPost(ownerId: string, postId: string) {
+  const db = database();
+  const postRef = doc(db, "community_posts", postId);
+  const post = await getDoc(postRef);
+  if (!post.exists() || post.data().ownerId !== ownerId) {
+    throw new Error("Esta publicação não existe ou não pertence à sua conta.");
+  }
+  const comments = await getDocs(collection(postRef, "comments"));
+  for (let index = 0; index < comments.docs.length; index += maxCommentDeletesPerBatch) {
+    const batch = writeBatch(db);
+    comments.docs.slice(index, index + maxCommentDeletesPerBatch).forEach((comment) => batch.delete(comment.ref));
+    await batch.commit();
+  }
+  await deleteDoc(postRef);
+}
+
+export async function removeCommunityComment(postId: string, commentId: string, uid: string) {
+  const db = database();
+  const postRef = doc(db, "community_posts", postId);
+  const commentRef = doc(postRef, "comments", commentId);
+  await runTransaction(db, async (transaction) => {
+    const [postSnapshot, commentSnapshot] = await Promise.all([
+      transaction.get(postRef),
+      transaction.get(commentRef),
+    ]);
+    if (!postSnapshot.exists() || !commentSnapshot.exists()) {
+      throw new Error("Este comentário já foi removido.");
+    }
+    if (commentSnapshot.data().uid !== uid) {
+      throw new Error("Você só pode excluir os próprios comentários.");
+    }
+    const commentsCount = postSnapshot.data().commentsCount;
+    if (typeof commentsCount !== "number" || commentsCount < 1) {
+      throw new Error("Não foi possível atualizar a contagem de comentários. Tente novamente.");
+    }
+    transaction.delete(commentRef);
+    transaction.update(postRef, { commentsCount: increment(-1), lastCommentId: commentId });
+  });
+}
+
+export async function reportCommunityPost(
+  postId: string,
+  reportedBy: string,
+  reason: "Conteúdo impróprio" | "Spam" | "Imagem sem autorização" | "Outro",
+  details = "",
+): Promise<"reported" | "already-reported"> {
+  const db = database();
+  const reports = collection(db, "post_reports");
+  const reportId = `${postId}_${reportedBy}`;
+  const reportRef = doc(db, "post_reports", reportId);
+  const postRef = doc(db, "community_posts", postId);
+  try {
+    const existingReports = await getDocs(query(reports, where("reportedBy", "==", reportedBy)));
+    if (existingReports.docs.some((entry) => entry.data().postId === postId)) return "already-reported";
+
+    return await runTransaction(db, async (transaction) => {
+      const [reportSnapshot, postSnapshot] = await Promise.all([
+        transaction.get(reportRef),
+        transaction.get(postRef),
+      ]);
+      if (reportSnapshot.exists()) return "already-reported";
+      if (!postSnapshot.exists()) throw new Error("Esta publicação não está mais disponível para denúncia.");
+
+      const post = postSnapshot.data();
+      if (post.ownerId === reportedBy) throw new Error("Você não pode denunciar sua própria publicação.");
+      if (typeof post.ownerId !== "string" || !post.ownerId) throw new Error("Não foi possível identificar a autoria desta publicação.");
+
+      const previousCount = typeof post.reportsCount === "number" && Number.isFinite(post.reportsCount)
+        ? post.reportsCount
+        : 0;
+      const nextCount = previousCount + 1;
+      const cleanDetails = details.trim().slice(0, 500);
+      transaction.set(reportRef, {
+        postId,
+        postAuthorUid: post.ownerId,
+        reportedBy,
+        reason,
+        ...(cleanDetails ? { details: cleanDetails } : {}),
+        createdAt: serverTimestamp(),
+      });
+      transaction.update(postRef, {
+        reportsCount: increment(1),
+        lastReportedAt: serverTimestamp(),
+        ...(nextCount >= AUTO_HIDE_REPORTS_THRESHOLD
+          ? { hiddenByModeration: true, moderationStatus: "under_review" }
+          : {}),
+      });
+      return "reported";
+    });
+  } catch (error) {
+    const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
+      ? error.code
+      : "";
+    const messages: Record<string, string> = {
+      "permission-denied": "Não foi possível enviar a denúncia por falta de permissão. Confira as regras do Firestore.",
+      "firestore/permission-denied": "Não foi possível enviar a denúncia por falta de permissão. Confira as regras do Firestore.",
+      unauthenticated: "Sua sessão expirou. Entre novamente para denunciar esta publicação.",
+      "firestore/unauthenticated": "Sua sessão expirou. Entre novamente para denunciar esta publicação.",
+      unavailable: "O Firestore está indisponível. Verifique sua conexão e tente novamente.",
+      "firestore/unavailable": "O Firestore está indisponível. Verifique sua conexão e tente novamente.",
+    };
+    if (messages[code]) throw new Error(messages[code]);
+    throw error instanceof Error ? error : new Error("Não foi possível enviar a denúncia. Tente novamente.");
+  }
+}
+
+export async function deleteAccountData(uid: string) {
+  const db = database();
+  const [clothes, outfits, ownPosts, authoredComments, reports] = await Promise.all([
+    getDocs(collection(db, "users", uid, "clothes")),
+    getDocs(collection(db, "users", uid, "outfits")),
+    getDocs(query(collection(db, "community_posts"), where("ownerId", "==", uid))),
+    getDocs(query(collectionGroup(db, "comments"), where("uid", "==", uid))),
+    getDocs(query(collection(db, "post_reports"), where("reportedBy", "==", uid))),
+  ]);
+  const references = [
+    ...clothes.docs.map((entry) => entry.ref),
+    ...outfits.docs.map((entry) => entry.ref),
+    ...authoredComments.docs.map((entry) => entry.ref),
+    ...reports.docs.map((entry) => entry.ref),
+  ];
+  for (let index = 0; index < references.length; index += 450) {
+    const batch = writeBatch(db);
+    references.slice(index, index + 450).forEach((ref) => batch.delete(ref));
+    await batch.commit();
+  }
+
+  for (const post of ownPosts.docs) {
+    const comments = await getDocs(collection(post.ref, "comments"));
+    const otherAuthorsComments = comments.docs.filter((comment) => comment.data().uid !== uid);
+    for (let index = 0; index < otherAuthorsComments.length; index += maxCommentDeletesPerBatch) {
+      const batch = writeBatch(db);
+      otherAuthorsComments.slice(index, index + maxCommentDeletesPerBatch).forEach((comment) => batch.delete(comment.ref));
+      await batch.commit();
+    }
+  }
+
+  for (let index = 0; index < ownPosts.docs.length; index += 450) {
+    const batch = writeBatch(db);
+    ownPosts.docs.slice(index, index + 450).forEach((post) => batch.delete(post.ref));
+    await batch.commit();
+  }
+  await deleteDoc(doc(db, "users", uid));
 }
 
 export async function toggleLike(postId: string, uid: string, liked: boolean) {

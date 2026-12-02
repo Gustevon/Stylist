@@ -16,14 +16,13 @@ import {
   reauthenticateWithCredential,
   signInWithEmailAndPassword,
   signOut,
-  updateEmail,
-  updatePassword,
   updateProfile,
   type User,
   type UserCredential,
 } from "firebase/auth";
 import { doc, setDoc } from "firebase/firestore";
 import { auth, db, firebaseEnabled } from "@/lib/firebase";
+import { deleteAccountData } from "@/lib/stylist/store";
 
 const DEFAULT_PROFILE_PHOTO = "/default-avatar.svg";
 
@@ -32,11 +31,10 @@ type AuthContextValue = {
   loading: boolean;
   enabled: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string) => Promise<void>;
+  register: (name: string, email: string, password: string, legalConsent: boolean) => Promise<void>;
+  deleteAccount: (password: string) => Promise<void>;
   logout: () => Promise<void>;
   updateAccount: (name: string) => Promise<void>;
-  changeEmail: (currentPassword: string, email: string) => Promise<void>;
-  changePassword: (currentPassword: string, password: string) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -63,7 +61,8 @@ function authError(error: unknown) {
     "auth/user-not-found": "Não encontramos uma conta com este e-mail.",
     "auth/wrong-password": "A senha atual está incorreta.",
     "auth/weak-password": "Escolha uma senha mais forte.",
-    "auth/requires-recent-login": "Por segurança, entre novamente antes de alterar esse dado.",
+    "auth/requires-recent-login": "Por segurança, faça login novamente antes de concluir esta ação.",
+    "auth/user-token-expired": "Sua sessão expirou. Entre novamente e tente outra vez.",
   };
 
   return new Error(
@@ -112,9 +111,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         authActionPending.current = false;
       }
     },
-    async register(name, email, password) {
+    async register(name, email, password, legalConsent) {
       const currentAuth = requireAuth();
       if (!db) throw new Error("O Firestore não está configurado neste ambiente.");
+      if (!legalConsent) throw new Error("Aceite os Termos de Uso e a Política de Privacidade para criar sua conta.");
 
       const trimmedName = name.trim();
       if (!trimmedName) throw new Error("Informe seu nome para criar a conta.");
@@ -141,6 +141,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             stylePreferences: "",
             colorPalette: "",
             createdAt: Date.now(),
+            legalConsent: {
+              termsVersion: "v1",
+              privacyVersion: "v1",
+              acceptedAt: Date.now(),
+            },
           });
         } catch (error) {
           try {
@@ -167,6 +172,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         authActionPending.current = false;
       }
     },
+    async deleteAccount(password) {
+      const currentAuth = requireAuth();
+      const currentUser = currentAuth.currentUser;
+      if (!currentUser?.email) {
+        throw new Error("Não foi possível confirmar sua senha. Entre novamente com e-mail e senha antes de excluir a conta.");
+      }
+      authActionPending.current = true;
+      let dataRemoved = false;
+      try {
+        const credential = EmailAuthProvider.credential(currentUser.email, password);
+        await reauthenticateWithCredential(currentUser, credential);
+        await deleteAccountData(currentUser.uid);
+        dataRemoved = true;
+        await deleteUser(currentUser);
+        setUser(null);
+      } catch (error) {
+        const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
+          ? error.code
+          : "";
+        if (dataRemoved && code === "auth/requires-recent-login") {
+          throw new Error("Seus dados foram removidos. Por segurança, entre novamente e conclua a exclusão da conta.");
+        }
+        throw authError(error);
+      } finally {
+        authActionPending.current = false;
+      }
+    },
     async logout() {
       await signOut(requireAuth());
     },
@@ -177,31 +209,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         displayName: name,
       });
       setAccountVersion((version) => version + 1);
-    },
-    async changeEmail(currentPassword, email) {
-      const currentAuth = requireAuth();
-      const currentUser = currentAuth.currentUser;
-      if (!currentUser?.email) throw new Error("Entre na sua conta para atualizar o e-mail.");
-      try {
-        const credential = EmailAuthProvider.credential(currentUser.email, currentPassword);
-        await reauthenticateWithCredential(currentUser, credential);
-        await updateEmail(currentUser, email.trim());
-        setAccountVersion((version) => version + 1);
-      } catch (error) {
-        throw authError(error);
-      }
-    },
-    async changePassword(currentPassword, password) {
-      const currentAuth = requireAuth();
-      const currentUser = currentAuth.currentUser;
-      if (!currentUser?.email) throw new Error("Entre na sua conta para atualizar a senha.");
-      try {
-        const credential = EmailAuthProvider.credential(currentUser.email, currentPassword);
-        await reauthenticateWithCredential(currentUser, credential);
-        await updatePassword(currentUser, password);
-      } catch (error) {
-        throw authError(error);
-      }
     },
   };
 

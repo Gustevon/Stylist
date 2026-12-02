@@ -129,6 +129,25 @@ button { cursor: pointer; }
   pointer-events: none;
 }
 
+.public-landing {
+  background-image:
+    radial-gradient(ellipse at 82% 28%, #8a2be20b, transparent 34%),
+    linear-gradient(#ffffff08 1px, transparent 1px),
+    linear-gradient(90deg, #ffffff08 1px, transparent 1px);
+  background-size: auto, 40px 40px, 40px 40px;
+}
+
+.public-hero-glow {
+  background:
+    radial-gradient(ellipse at 42% 48%, #d4ff3318, transparent 48%),
+    radial-gradient(ellipse at 65% 42%, #8a2be22b, transparent 43%);
+  filter: blur(40px);
+}
+
+.public-title-accent {
+  text-shadow: 0 0 34px #8a2be240, 0 0 58px #d4ff3318;
+}
+
 .enter-view { animation: enter-view 360ms ease both; }
 
 @keyframes enter-view {
@@ -145,4 +164,5 @@ button { cursor: pointer; }
 
 @media (max-width: 639px) {
   .app-grain { background-size: 28px 28px; }
+  .public-landing { background-size: auto, 28px 28px, 28px 28px; }
 }
