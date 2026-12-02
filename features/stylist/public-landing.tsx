@@ -74,7 +74,7 @@ export default function PublicLanding({ onOpenAuth, onOpenLegal }: PublicLanding
               <br className="sm:hidden" /> faz <span className="public-title-accent text-[#D4FF33]">sentido.</span>
             </h1>
             <p className="mx-auto mt-7 max-w-2xl text-sm leading-7 text-[#A7A6B0] sm:text-base sm:leading-8">
-              Cataloge suas peças com filtros inteligentes, monte combinações sem bagunçar o quarto e copie looks reais da comunidade direto para o seu armário.
+              Catalogue suas peças com filtros inteligentes, monte combinações sem bagunçar o quarto e copie looks reais da comunidade direto para o seu armário.
             </p>
             <div className="mt-8 flex w-full flex-col items-center justify-center gap-3 min-[520px]:flex-row">
               <button

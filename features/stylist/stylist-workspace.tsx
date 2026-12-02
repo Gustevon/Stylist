@@ -504,20 +504,20 @@ function StylistWorkspaceView({ authState }: { authState: ReturnType<typeof useA
           <h3 className="font-semibold text-white">Sua conta e conteúdo</h3>
           <p>Você é responsável por manter seus dados de acesso seguros e por publicar apenas conteúdo que possa compartilhar. As publicações, imagens e comentários ficam visíveis a pessoas autenticadas na comunidade. Você mantém os direitos sobre o conteúdo que envia e autoriza o Stylist a armazená-lo e exibi-lo apenas para operar os recursos escolhidos.</p>
           <h3 className="font-semibold text-white">Uso responsável</h3>
-          <p>Não publique conteúdo ilegal, abusivo, discriminatório, enganoso, spam ou imagens sem autorização. Denúncias podem ser analisadas para proteger a comunidade. O acesso poderá ser limitado diante de abuso ou risco à segurança.</p>
+          <p>Não publique conteúdo ilegal, abusivo, discriminatório ou enganoso, nem envie spam ou imagens sem autorização. Denúncias podem ser analisadas para proteger a comunidade. O acesso poderá ser limitado diante de abuso ou risco à segurança.</p>
           <h3 className="font-semibold text-white">Exclusão e disponibilidade</h3>
-          <p>Você pode excluir sua conta pelo perfil. A exclusão remove os dados associados descritos na Política de Privacidade. O serviço é fornecido como está e pode ser atualizado ou ficar temporariamente indisponível para manutenção.</p>
-          <p>Os termos podem ser atualizados para refletir mudanças no serviço ou na legislação. O uso continuado após a publicação de alterações representa ciência dos termos atualizados.</p>
+          <p>Você pode excluir sua conta em Meu perfil. A exclusão remove os dados associados à sua conta, conforme descrito na Política de Privacidade. O serviço é oferecido no estado em que se encontra e pode ser atualizado ou ficar temporariamente indisponível para manutenção.</p>
+          <p>Os termos podem ser atualizados para refletir mudanças no serviço ou na legislação. Ao continuar usando o serviço após a publicação das alterações, você declara estar ciente dos termos atualizados.</p>
         </div> : null}
         {legalPage === "privacy" ? <div className="grid gap-4 text-xs leading-6 text-[#c2c1ca]">
           <p>Esta política explica como o Stylist trata dados pessoais em conformidade com a Lei Geral de Proteção de Dados (LGPD). O operador responsável pelo serviço define a finalidade e os meios do tratamento; o Firebase/Google fornece infraestrutura de autenticação e banco de dados.</p>
           <h3 className="font-semibold text-white">Dados e finalidades</h3>
           <p>Tratamos e-mail, nome e identificador da conta; informações de perfil; fotos e descrições de peças e looks; publicações, curtidas, comentários e denúncias; e escolhas de cookies. Esses dados são usados para autenticar você, sincronizar seu closet, oferecer os recursos da comunidade, manter a segurança e respeitar suas preferências.</p>
           <h3 className="font-semibold text-white">Bases legais e compartilhamento</h3>
-          <p>O tratamento necessário para fornecer a conta e as funções solicitadas se baseia na execução do serviço. Segurança e moderação podem se basear em legítimo interesse. Cookies opcionais de preferências dependem da sua escolha. Dados são processados pelo Firebase/Google para hospedagem, autenticação e armazenamento; publicações e comentários são apresentados a usuários autenticados.</p>
+          <p>O tratamento necessário para fornecer a conta e as funções solicitadas se baseia na execução do serviço. Segurança e moderação podem se basear em legítimo interesse. Cookies opcionais de preferências dependem da sua escolha. Os dados são processados pelo Firebase/Google para hospedagem, autenticação e armazenamento; publicações e comentários são apresentados aos usuários autenticados.</p>
           <h3 className="font-semibold text-white">Retenção e seus direitos</h3>
           <p>Guardamos os dados enquanto a conta estiver ativa ou pelo período necessário para cumprir finalidades legítimas. Ao excluir a conta, removemos o perfil, peças, looks, publicações, comentários e denúncias vinculados, respeitados prazos técnicos de backups do provedor.</p>
-          <p>Você pode solicitar confirmação e acesso, correção, portabilidade, anonimização, bloqueio ou eliminação, informações sobre compartilhamento e revogar consentimentos opcionais. Edite seus dados e exclua a conta em Meu perfil; ajuste cookies em Preferências de Cookies. Para solicitações adicionais, procure o canal oficial do operador do Stylist.</p>
+          <p>Você pode solicitar a confirmação da existência de tratamento e o acesso aos dados, além de pedir a correção, a portabilidade, a anonimização, o bloqueio ou a eliminação deles. Também pode solicitar informações sobre o compartilhamento dos dados e revogar consentimentos opcionais. Edite suas informações e exclua sua conta em Meu perfil; ajuste suas preferências em Preferências de Cookies. Para outras solicitações, procure o canal oficial do operador do Stylist.</p>
         </div> : null}
         {legalPage === "cookies" ? <div className="grid gap-4 text-xs leading-6 text-[#c2c1ca]">
           <p>Usamos cookies essenciais para registrar esta escolha. Se você permitir, também salvaremos o último filtro de categoria do closet. Não há cookies de análise ativos no momento; a opção de métricas/comunidade permanece inativa até que esse recurso exista.</p>
@@ -1088,7 +1088,7 @@ function StylistWorkspaceView({ authState }: { authState: ReturnType<typeof useA
     try {
       const result = await importCommunityPieces(post, selectedPieces, true);
       if (result.errors.length) {
-        showNotice(result.added.length ? `${result.added.length} peça(s) adicionada(s). ${result.errors[0]}` : result.errors[0], "error");
+        showNotice(result.added.length ? `${result.added.length === 1 ? "1 peça adicionada" : `${result.added.length} peças adicionadas`}. ${result.errors[0]}` : result.errors[0], "error");
       } else if (result.added.length) {
         showNotice(result.added.length === 1 ? "1 peça nova adicionada ao seu closet." : `${result.added.length} peças novas adicionadas ao seu closet.`);
         setSelectedInspectionItemIds((previous) => previous.filter((id) => !result.itemsBySourceId.has(id)));
@@ -1110,7 +1110,7 @@ function StylistWorkspaceView({ authState }: { authState: ReturnType<typeof useA
     try {
       const importResult = await importCommunityPieces(post, post.items);
       if (importResult.errors.length) {
-        showNotice(importResult.added.length ? `${importResult.added.length} peça(s) adicionada(s). ${importResult.errors[0]}` : importResult.errors[0], "error");
+        showNotice(importResult.added.length ? `${importResult.added.length === 1 ? "1 peça adicionada" : `${importResult.added.length} peças adicionadas`}. ${importResult.errors[0]}` : importResult.errors[0], "error");
         return;
       }
       if (post.items.some((piece) => !importResult.itemsBySourceId.has(piece.id))) {
@@ -1294,7 +1294,7 @@ function StylistWorkspaceView({ authState }: { authState: ReturnType<typeof useA
           {pieces.length === 0 ? <div className="col-span-3 grid aspect-[4/2] place-items-center bg-[#e9e7df] text-sm text-[#777c70]">As peças desse look não estão mais no closet.</div> : null}
         </div>
         <div className="flex items-center justify-between gap-3 pt-4">
-          <div className="min-w-0"><h3 className="truncate font-display text-xl text-[#313a30]">{outfit.name}</h3><p className="mt-1 text-xs text-[#888a80]">{outfit.occasion} · {pieces.length} peças</p></div>
+          <div className="min-w-0"><h3 className="truncate font-display text-xl text-[#313a30]">{outfit.name}</h3><p className="mt-1 text-xs text-[#888a80]">{outfit.occasion} · {pieces.length} {pieces.length === 1 ? "peça" : "peças"}</p></div>
           <div className="flex shrink-0 items-center gap-1">
             <button type="button" onClick={() => inspectSavedLook(outfit)} aria-label={`Inspecionar peças de ${outfit.name}`} title="Inspecionar peças" className="grid size-9 place-items-center rounded-full border border-[#dfded7] text-[#83867c] hover:text-[#4f6b54]"><Search size={15} /></button>
             <button type="button" onClick={() => openShareModal(outfit.id)} aria-label={`Compartilhar ${outfit.name}`} title="Compartilhar look" className="grid size-9 place-items-center rounded-full border border-[#dfded7] text-[#83867c] hover:text-[#4f6b54]"><ArrowRight size={15} /></button>
@@ -1415,7 +1415,7 @@ function StylistWorkspaceView({ authState }: { authState: ReturnType<typeof useA
               </section>
               <div className="mt-8 grid gap-8 lg:grid-cols-[1.4fr_0.8fr]">
                 <section>
-                  <div className="mb-4 flex items-end justify-between"><div><p className="text-[9px] font-bold uppercase tracking-[0.18em] text-[#999a90]">BONS DE TER À MÃO</p><h2 className="mt-1 font-display text-[25px] text-[#333c32]">Peças recentes</h2></div><Link href="/closet" className="flex items-center gap-1 pb-1 text-xs font-semibold text-[#58705c]">Ver closet <ArrowRight size={13} /></Link></div>
+                  <div className="mb-4 flex items-end justify-between"><div><p className="text-[9px] font-bold uppercase tracking-[0.18em] text-[#999a90]">PEÇAS PARA TER À MÃO</p><h2 className="mt-1 font-display text-[25px] text-[#333c32]">Peças recentes</h2></div><Link href="/closet" className="flex items-center gap-1 pb-1 text-xs font-semibold text-[#58705c]">Ver closet <ArrowRight size={13} /></Link></div>
                   {items.length ? <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3">{items.slice(0, 3).map((item) => <li key={item.id}><ImageTile item={item} /></li>)}</ul> : <div className="grid min-h-44 content-center justify-items-center border border-dashed border-[#d8d7ce] px-5 py-7 text-center"><Shirt size={24} className="text-[#92968b]" /><p className="mt-3 text-xs text-[#85877d]">Seu closet começa com uma peça que você ama.</p><button type="button" onClick={() => openItemEditor()} className="mt-4 inline-flex items-center gap-2 bg-[#314c3c] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#253b2d]"><Plus size={14} />Adicionar primeira peça</button></div>}
                 </section>
                 <section className="border-t border-[#e3e1d9] pt-6 lg:border-l lg:border-t-0 lg:pl-7 lg:pt-0">
@@ -1426,13 +1426,13 @@ function StylistWorkspaceView({ authState }: { authState: ReturnType<typeof useA
                       <div className="flex -space-x-2">{previews.map(({ piece }) => <span key={piece.id} className="relative grid size-10 place-items-center overflow-hidden rounded-full border-2 border-[#f5f3ed] bg-[#e7e4db]">{piece.imageUrl ? <Image src={piece.imageUrl} alt="" fill unoptimized sizes="40px" className="object-cover" /> : <Shirt size={15} />}</span>)}</div>
                       <button type="button" onClick={() => inspectSavedLook(outfit)} className="min-w-0 flex-1 text-left" aria-label={`Inspecionar peças de ${outfit.name}`}>
                         <span className="block truncate text-xs font-semibold text-[#42483f]">{outfit.name}</span>
-                        <span className="mt-1 block text-[10px] text-[#94958b]">{outfit.itemIds.length} peças · {outfit.occasion}</span>
+                        <span className="mt-1 block text-[10px] text-[#94958b]">{outfit.itemIds.length} {outfit.itemIds.length === 1 ? "peça" : "peças"} · {outfit.occasion}</span>
                       </button>
                       {outfit.favorite ? <Heart size={15} className="text-[#bf705c]" fill="currentColor" /> : null}
                       <button type="button" onClick={() => inspectSavedLook(outfit)} aria-label={`Inspecionar peças de ${outfit.name}`} title="Inspecionar peças" className="grid size-8 shrink-0 place-items-center rounded-full border border-[#dfded7] text-[#647061] hover:text-[#314c3c]"><Search size={14} /></button>
                     </li>;
                   })}</ul> : <div className="grid min-h-36 content-center justify-items-center border border-dashed border-[#d8d7ce] px-4 py-5 text-center"><p className="text-xs text-[#85877d]">Combine algumas peças para criar seu primeiro look.</p><button type="button" onClick={() => openLookCreator()} className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-[#4f6b54] hover:underline">Montar primeiro look <ArrowRight size={13} /></button></div>}
-                  <p className="mt-5 flex items-center gap-2 text-[11px] text-[#888b80]"><Bookmark size={13} />{favoriteCount} looks favoritos</p>
+                  <p className="mt-5 flex items-center gap-2 text-[11px] text-[#888b80]"><Bookmark size={13} />{favoriteCount} {favoriteCount === 1 ? "look favorito" : "looks favoritos"}</p>
                 </section>
               </div>
               <section className="mt-10 border-t border-[#e3e1d9] pt-7"><div className="mb-4 flex items-center justify-between"><div><p className="text-[9px] font-bold uppercase tracking-[0.18em] text-[#999a90]">DA COMUNIDADE</p><h2 className="mt-1 font-display text-[25px] text-[#333c32]">Uma ideia para levar</h2></div><Link href="/feed" className="flex items-center gap-1 text-xs font-semibold text-[#58705c]">Abrir feed <ArrowRight size={13} /></Link></div>{visiblePosts[0] ? <div className="flex items-center gap-4 border-y border-[#e4e2db] py-4"><span className="relative size-12 shrink-0 overflow-hidden rounded-full bg-[#e7e4db]">{visiblePosts[0].items[0]?.imageUrl ? <Image src={visiblePosts[0].items[0].imageUrl} alt="" fill unoptimized sizes="48px" className="object-cover" /> : <Shirt className="absolute inset-0 m-auto" size={18} />}</span><p className="min-w-0 flex-1 text-sm leading-6 text-[#656c61]">{visiblePosts[0].caption || `${visiblePosts[0].author} compartilhou um look para ${visiblePosts[0].occasion.toLowerCase()}.`}</p><span className="hidden text-xs font-semibold text-[#42483f] sm:block">{visiblePosts[0].author}</span></div> : <p className="border-y border-[#e4e2db] py-4 text-sm text-[#85877d]">Ainda não há publicações da comunidade.</p>}</section>
@@ -1471,7 +1471,7 @@ function StylistWorkspaceView({ authState }: { authState: ReturnType<typeof useA
                     })}
                   </div>
                   <div className="flex items-center justify-between gap-4 text-xs">
-                    <span className="text-[#777c70]">Mostrando {filteredItems.length} de {items.length} peças</span>
+                    <span className="text-[#777c70]">Mostrando {filteredItems.length} de {items.length} {items.length === 1 ? "peça" : "peças"}</span>
                     {hasActiveClosetFilters ? <button type="button" onClick={clearClosetFilters} className="shrink-0 font-semibold text-[#4f6b54] underline underline-offset-2">Limpar filtros</button> : null}
                   </div>
                 </div>
@@ -1484,7 +1484,7 @@ function StylistWorkspaceView({ authState }: { authState: ReturnType<typeof useA
 
             {section === "looks" ? <>
               <div className="mb-8 flex flex-col justify-between gap-5 sm:flex-row sm:items-end"><div><p className="mb-3 text-[10px] font-bold uppercase tracking-[0.2em] text-[#929287]">{sectionTitle.looks.eyebrow}</p><h1 id="page-title-looks" className="font-display text-[42px] leading-none text-[#29362c]">Looks salvos<span className="ml-2 align-top font-sans text-[13px] font-medium text-[#9b9b90]">{outfits.length}</span></h1><p className="mt-3 text-sm text-[#7e8176]">Suas combinações, prontas para qualquer ocasião.</p></div><button type="button" onClick={() => openLookCreator()} className="flex h-11 items-center justify-center gap-2 bg-[#314c3c] px-5 text-xs font-semibold text-white hover:bg-[#253b2d]"><Plus size={16} />Montar um look</button></div>
-              <div className="mb-4 flex items-end justify-between"><div><p className="text-[9px] font-bold uppercase tracking-[0.18em] text-[#999a90]">SUAS COMBINAÇÕES</p><h2 className="mt-1 font-display text-[26px] text-[#333c32]">Prontos para repetir</h2></div><span className="text-xs text-[#8b8d83]">{favoriteCount} favoritos</span></div>
+              <div className="mb-4 flex items-end justify-between"><div><p className="text-[9px] font-bold uppercase tracking-[0.18em] text-[#999a90]">SUAS COMBINAÇÕES</p><h2 className="mt-1 font-display text-[26px] text-[#333c32]">Prontas para repetir</h2></div><span className="text-xs text-[#8b8d83]">{favoriteCount} favoritos</span></div>
               <div className="mb-5 flex justify-end"><button type="button" aria-pressed={looksFavoritesOnly} onClick={() => setLooksFavoritesOnly((value) => !value)} className={`border px-3 py-2 text-xs transition ${looksFavoritesOnly ? "border-[#314c3c] bg-[#e7ebe4] font-semibold text-[#314c3c]" : "border-[#dfded7] text-[#777c70] hover:border-[#aab6a7]"}`}><Heart size={13} className="mr-1.5 inline" fill={looksFavoritesOnly ? "currentColor" : "none"} />Apenas favoritos</button></div>
               {visibleOutfits.length ? <ul className="grid gap-x-7 gap-y-8 sm:grid-cols-2 xl:grid-cols-3">{visibleOutfits.map((outfit) => <li key={outfit.id}><OutfitCard outfit={outfit} /></li>)}</ul> : <p className="border-y border-[#e3e1d9] py-8 text-sm text-[#85877d]">{looksFavoritesOnly ? "Você ainda não marcou looks como favoritos." : "Ainda não há looks salvos. Monte um look com as peças do seu closet."}</p>}
             </> : null}
@@ -1664,7 +1664,7 @@ function StylistWorkspaceView({ authState }: { authState: ReturnType<typeof useA
             }} className="accent-[#58725f] disabled:opacity-50" />Escolher peças individualmente</label>
             {postPieceMode === "look" ? <div className="grid gap-3">
               <label htmlFor="post-look" className="grid gap-2 text-xs font-semibold text-[#555d50]">Look salvo<select id="post-look" value={sharingOutfitId} onChange={(event) => { setSharingOutfitId(event.target.value); setPostError(""); }} className="h-11 border border-[#dfded7] bg-white px-3 text-sm font-normal outline-none focus:border-[#58725f]">{outfits.map((outfit) => <option key={outfit.id} value={outfit.id}>{outfit.name} · {outfit.occasion}</option>)}</select></label>
-              <p className="text-[10px] text-[#85877d]">{selectedPostItems.length ? `${selectedPostItems.length} peça(s) deste look serão incluídas.` : "Este look não tem peças disponíveis no closet."}</p>
+              <p className="text-[10px] text-[#85877d]">{selectedPostItems.length === 1 ? "1 peça deste look será incluída." : selectedPostItems.length > 1 ? `${selectedPostItems.length} peças deste look serão incluídas.` : "Este look não tem peças disponíveis no closet."}</p>
             </div> : null}
             {postPieceMode === "individual" ? <ul className="grid max-h-48 grid-cols-2 gap-2 overflow-y-auto pr-1">
               {items.map((item) => <li key={item.id}><label htmlFor={`post-item-${item.id}`} className="flex min-w-0 cursor-pointer items-center gap-2 border border-[#e2e0d8] p-2 text-[10px] text-[#555d50]">
